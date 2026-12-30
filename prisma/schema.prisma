@@ -1,0 +1,86 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Currency {
+  NGN
+  USD
+}
+
+enum WalletType {
+  USER
+  /// Represents money outside the system. Goes negative as deposits come in.
+  SETTLEMENT
+}
+
+enum TransactionType {
+  DEPOSIT
+  TRANSFER
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  wallets      Wallet[]
+}
+
+/// All amounts are whole minor units (kobo, cents), never decimals.
+model Wallet {
+  id        String     @id @default(uuid()) @db.Uuid
+  type      WalletType @default(USER)
+  userId    String?    @db.Uuid
+  user      User?      @relation(fields: [userId], references: [id])
+  currency  Currency
+  balance   BigInt     @default(0)
+  createdAt DateTime   @default(now())
+  entries   Entry[]
+
+  @@unique([userId, currency])
+}
+
+model Transaction {
+  id           String          @id @default(uuid()) @db.Uuid
+  type         TransactionType
+  /// Provider reference for deposits, generated for transfers.
+  reference    String          @unique
+  currency     Currency
+  amount       BigInt
+  fromWalletId String          @db.Uuid
+  toWalletId   String          @db.Uuid
+  description  String?
+  createdAt    DateTime        @default(now())
+  entries      Entry[]
+}
+
+/// One side of a transaction. Negative = money out, positive = money in.
+model Entry {
+  id            BigInt      @id @default(autoincrement())
+  transactionId String      @db.Uuid
+  transaction   Transaction @relation(fields: [transactionId], references: [id])
+  walletId      String      @db.Uuid
+  wallet        Wallet      @relation(fields: [walletId], references: [id])
+  amount        BigInt
+  balanceAfter  BigInt
+  createdAt     DateTime    @default(now())
+
+  @@index([walletId, id(sort: Desc)])
+  @@index([transactionId])
+}
+
+model IdempotencyKey {
+  userId        String   @db.Uuid
+  key           String
+  requestHash   String
+  transactionId String   @db.Uuid
+  createdAt     DateTime @default(now())
+
+  @@id([userId, key])
+}
